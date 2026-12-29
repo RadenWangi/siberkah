@@ -1,0 +1,82 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SiBerkah</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}body{font:14px Poppins,sans-serif;background:#C3CBDE;color:#3F3A63;padding:24px}
+#app{display:grid;grid-template-columns:90px 1fr 280px;gap:20px;background:#F3F1F7;border:8px solid #ffffff80;border-radius:32px;padding:16px;max-width:1440px;margin:auto}
+nav{background:#7163B9;border-radius:24px;display:flex;flex-direction:column;gap:10px;padding:16px 8px}
+button,input,select{font:inherit;border:0;border-radius:12px;padding:9px 12px}button{background:#7163B9;color:#fff;cursor:pointer}
+nav button{background:none;font-size:12px}nav .on{background:#655A97}
+.card{background:#fff;border-radius:24px;padding:20px;box-shadow:0 12px 30px #50468c1f}
+.row{display:grid;gap:16px;margin-top:16px}.top{grid-template-columns:2fr 1fr}.tri{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.hero{background:linear-gradient(#6458A4,#55479C);color:#fff}.pink{background:linear-gradient(#FE90B3,#F66A97);color:#fff}.purple{background:#7163B9;color:#fff}
+.stats{display:flex;justify-content:space-between;gap:8px}b.big{display:block;font-size:22px}
+.bar{height:6px;background:#eee;border-radius:9px;margin:8px 0}.bar i{display:block;height:100%;background:#22C55E;border-radius:9px}
+#map{height:260px;border-radius:16px;margin-top:12px}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #EDEBF5;text-align:left}
+.tools,form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}input,select{background:#F3F1F7}.wrap{overflow:auto}
+#login{max-width:360px;margin:15vh auto;text-align:center}[hidden]{display:none!important}
+@media(max-width:900px){body{padding:0 0 70px}#app{grid-template-columns:1fr;border:0;border-radius:0}nav{position:fixed;bottom:0;left:0;right:0;flex-direction:row;justify-content:space-around;z-index:999;border-radius:20px 20px 0 0;padding:8px}.top{grid-template-columns:1fr}}
+@media print{nav,aside,.tools,form{display:none!important}body{background:#fff;padding:0}#app{display:block;border:0}}
+</style></head><body>
+<div id="login" class="card"><h2>SiBerkah</h2><p>BUMDesa BERKAH</p><div id="gbtn"></div><p id="msg"></p><button id="demo">Coba mode demo</button></div>
+<div id="app" hidden>
+<nav><button class="on" data-v="dash">Beranda</button><button data-v="trx">Transaksi</button><button id="out">Keluar</button></nav>
+<main><h1>Dashboard</h1><small id="who"></small>
+<section id="dash"><div class="row top"><div class="card hero">Overview<canvas id="chart" height="110"></canvas><div class="stats" id="stats"></div></div>
+<div class="row" style="margin:0"><div class="card purple">Saldo dari transaksi<b class="big" id="saldo"></b></div><div class="card pink">Laba bulan ini<b class="big" id="laba"></b></div></div></div><div class="row tri" id="units"></div></section>
+<section id="trx" hidden class="card row">
+<form id="f"><input type="date" name="tanggal" required><select name="unit"></select><select name="jenis"><option>masuk</option><option>keluar</option></select><input name="uraian" placeholder="Uraian" required><input type="number" name="jumlah" min="1" placeholder="Jumlah (Rp)" required><button>Simpan</button></form>
+<div class="tools"><input id="q" placeholder="Cari..."><select id="fu"></select><input type="month" id="fm"><button id="xls">Unduh Excel</button><button id="pdf">Cetak / PDF</button></div>
+<div class="wrap"><table><thead><tr><th>Tanggal</th><th>Unit</th><th>Jenis</th><th>Uraian</th><th>Jumlah</th></tr></thead><tbody id="tb"></tbody></table></div></section></main>
+<aside class="card">Peta Lokasi<div id="map"></div></aside></div>
+<script src="js/config.js"></script>
+<script>
+const $=s=>document.querySelector(s), rp=n=>'Rp '+Number(n).toLocaleString('id-ID');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let D,token=sessionStorage.t,user=JSON.parse(sessionStorage.u||'null'),demo,chart,map,layer;
+async function api(body){
+  const r=await (await fetch(GAS_URL,{method:'POST',body:JSON.stringify({token,...body})})).json();
+  if(!r.ok){if(r.error==='SESI')keluar();throw new Error(r.error);}return r;
+}
+async function gsi(){if(!GAS_URL)return;const CLIENT_ID=(await(await fetch(GAS_URL)).json()).cid;if(!CLIENT_ID){$('#msg').textContent='GOOGLE_CLIENT_ID belum diisi di Script Properties';return}google.accounts.id.initialize({client_id:CLIENT_ID,callback:async c=>{
+  try{const r=await api({action:'login',idToken:c.credential});token=sessionStorage.t=r.token;user=r.user;sessionStorage.u=JSON.stringify(user);start()}catch(e){$('#msg').textContent=e.message}}});
+  google.accounts.id.renderButton($('#gbtn'),{theme:'outline'});}
+function keluar(){sessionStorage.clear();location.reload()}
+async function start(){
+  $('#login').hidden=true;$('#app').hidden=false;$('#who').textContent=user.nama+' · '+user.peran;$('#f').hidden=user.peran!=='operator';
+  if(sessionStorage.d){D=JSON.parse(sessionStorage.d);render()} // tampil dulu, segarkan di latar
+  if(!demo)try{D=(await api({action:'boot'})).data;sessionStorage.d=JSON.stringify(D)}catch(e){alert(e.message)}
+  if(D)render();
+}
+const sum=(a,j)=>a.filter(t=>t.jenis===j).reduce((s,t)=>s+Number(t.jumlah),0);
+function render(){
+  const now=new Date(Date.now()+7*36e5).toISOString().slice(0,7), bln=D.trx.filter(t=>t.tanggal.startsWith(now));
+  $('#saldo').textContent=rp(sum(D.trx,'masuk')-sum(D.trx,'keluar'));$('#laba').textContent=rp(sum(bln,'masuk')-sum(bln,'keluar'));
+  $('#stats').innerHTML=[['Beban',sum(bln,'keluar')],['Pendapatan',sum(bln,'masuk')],['Target',D.unit.reduce((s,u)=>s+Number(u.target),0)]].map(x=>`<div>${x[0]}<b class="big">${rp(x[1])}</b></div>`).join('');
+  $('#units').innerHTML=D.unit.map(u=>{const m=sum(bln.filter(t=>t.unit===u.kode),'masuk'),p=u.target?Math.min(100,Math.round(m/u.target*100)):0;return `<div class="card"><b>${esc(u.nama)}</b><br><small>${esc(u.status)}</small><div class="bar"><i style="width:${p}%"></i></div>${p}% · ${rp(m)}</div>`}).join('');
+  const opt=D.unit.map(u=>`<option value="${esc(u.kode)}">${esc(u.nama)}</option>`).join(''),sel=$('#fu').value;
+  $('#f').unit.innerHTML=opt;$('#fu').innerHTML='<option value="">Semua unit</option>'+opt;$('#fu').value=sel;
+  const y=now.slice(0,4),bulan=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+  chart?.destroy();chart=new Chart($('#chart'),{type:'line',data:{labels:bulan,datasets:[{data:bulan.map((_,i)=>sum(D.trx.filter(t=>t.tanggal.startsWith(y+'-'+String(i+1).padStart(2,'0'))),'masuk')),borderColor:'#FE90B3',tension:.4}]},options:{plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#ddd'}},y:{display:false}}}});
+  if(!map){map=L.map('map').setView([-7.32,108.4],14);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);layer=L.layerGroup().addTo(map)}
+  layer.clearLayers();D.unit.forEach(u=>L.circleMarker([u.lat,u.lng],{color:u.status==='aktif'?'#22C55E':'#D4A017'}).bindPopup(esc(u.nama)).addTo(layer));
+  tabel();
+}
+function rows(){const q=$('#q').value.toLowerCase();return D.trx.filter(t=>(!$('#fu').value||t.unit===$('#fu').value)&&t.tanggal.startsWith($('#fm').value)&&(t.uraian+' '+t.jenis).toLowerCase().includes(q))}
+function tabel(){$('#tb').innerHTML=rows().map(t=>'<tr>'+[t.tanggal,t.unit,t.jenis,t.uraian,rp(t.jumlah)].map(v=>`<td>${esc(v)}</td>`).join('')+'</tr>').join('')||'<tr><td colspan="5">Belum ada data</td></tr>'}
+['q','fu','fm'].forEach(i=>$('#'+i).oninput=tabel);
+$('#f').onsubmit=async e=>{e.preventDefault();const f=e.target,row=Object.fromEntries(new FormData(f)),b=f.querySelector('button');row.jumlah=+row.jumlah;b.disabled=true;
+  try{if(demo)D.trx.push(row);else{D=(await api({action:'simpanTransaksi',row})).data;sessionStorage.d=JSON.stringify(D)}f.reset();render()}catch(x){alert(x.message)}b.disabled=false};
+$('#xls').onclick=()=>{const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet(rows().map(({tanggal,unit,jenis,uraian,jumlah})=>({tanggal,unit,jenis,uraian,jumlah:+jumlah}))),'Transaksi');XLSX.writeFile(w,'transaksi.xlsx')};
+$('#pdf').onclick=()=>print();
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('on',x===b));$('#dash').hidden=b.dataset.v!=='dash';$('#trx').hidden=b.dataset.v!=='trx';map?.invalidateSize()});
+$('#out').onclick=keluar;
+$('#demo').onclick=()=>{demo=true;user={nama:'Demo',peran:'operator'};const h=new Date().toISOString().slice(0,10);
+  D={unit:[['UB-001','Unit A','aktif',10e6,-7.320,108.400],['UB-002','Unit B','aktif',8e6,-7.323,108.404]].map(([kode,nama,status,target,lat,lng])=>({kode,nama,status,target,lat,lng})),trx:[{tanggal:h,unit:'UB-001',jenis:'masuk',uraian:'Penjualan (dummy)',jumlah:4500000},{tanggal:h,unit:'UB-002',jenis:'keluar',uraian:'Pakan (dummy)',jumlah:1200000}]};
+  delete sessionStorage.d;start()};
+if(token&&user)start();
+</script>
+<script src="https://accounts.google.com/gsi/client" async onload="gsi()"></script></body></html>
