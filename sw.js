@@ -1,0 +1,3 @@
+// Jaringan dulu; cache hanya cadangan saat offline. API GAS tidak disimpan.
+self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||!r.url.startsWith(self.location.origin))return;
+e.respondWith(fetch(r).then(x=>{const c=x.clone();caches.open('sb2').then(s=>s.put(r,c));return x}).catch(()=>caches.match(r)))});
